@@ -2,14 +2,15 @@ import torch
 import pandas as pd
 from pathlib import Path
 
+from AIcodebook.datasets.dataset_config import DatasetConfig
 from AIcodebook.datasets.ko2en_transition_dataset import ko2enTransitionDataset
 from AIcodebook.model.transformer.configuration_transformer import TransformerTrainingConfig
 
 cfg = TransformerTrainingConfig
 
 # * ======================================== 1. Prepare Dataset and Dataloader ========================================
-# TODO : 경로 하드코딩 어떻게 안되나?
-data_path = Path(r'C:\Users\pst12\OneDrive\Desktop\AIcodebook\src\AIcodebook\datasets\data\ko2en_translation_dataset.xlsx')
+# TODO : remove hardcode
+data_path = DatasetConfig().get_data_file('ko2en_translation_dataset.xlsx')
 
 if not data_path.exists():
     raise FileNotFoundError(f"파일을 찾을 수 없습니다: {data_path.absolute()}")
