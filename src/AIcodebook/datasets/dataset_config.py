@@ -7,8 +7,8 @@ class DatasetConfig:
     
     @staticmethod
     def get_data_file(filename: str) -> Path:
-        """데이터 파일 경로 반환"""
+        """Return the data file path"""
         path = DatasetConfig.DATA_ROOT / filename
         if not path.exists():
-            raise FileNotFoundError(f"파일을 찾을 수 없습니다: {path.absolute()}")
+            raise FileNotFoundError(f"File not found: {path.absolute()}")
         return path
