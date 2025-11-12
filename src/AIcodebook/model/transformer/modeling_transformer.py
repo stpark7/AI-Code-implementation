@@ -24,10 +24,6 @@ class Transformer(nn.Module):
 
         self.n_heads = n_heads
 
-        # for m in self.modules():
-        #     if hasattr(m,'weight') and m.weight.dim() > 1: # layer norm에 대해선 initial 안하겠다는 뜻
-        #         nn.init.kaiming_uniform_(m.weight) # Kaiming의 분산은 2/Nin
-
         for m in self.modules():
             if hasattr(m,'weight') and m.weight.dim() > 1:
                 nn.init.xavier_uniform_(m.weight) # xavier의 분산은 2/(Nin+Nout) 즉, 분산이 더 작다. => 그래서 sigmoid/tanh에 적합한 것! (vanishing gradient 막기 위해)
@@ -99,7 +95,7 @@ class Transformer(nn.Module):
 
         return out, atten_encs, atten_decs, atten_enc_decs
 
-class SelfAttention(nn.Moudle):
+class SelfAttention(nn.Module):
     def __init__(self, embed_dim, atten_dim):
         super().__init__()
         self.query = nn.Linear(embed_dim, atten_dim)
@@ -111,9 +107,9 @@ class SelfAttention(nn.Moudle):
         k = self.key(x)
         v = self.value(x)
 
-        score = torch.matmul(q, k.transpose(-2, -1)) # ? transposej
+        score = torch.matmul(q, k.transpose(-2, -1))
         score = score / k.size(-1) ** 0.5 # smoothing
-        attention_weights = F.softmax(score, dim=-1) # ? dim
+        attention_weights = F.softmax(score, dim=-1)
         weighted_value = torch.matmul(attention_weights, v)
 
         return weighted_value 
@@ -181,14 +177,16 @@ class EncoderLayer(nn.Module):
         self.dropout = nn.Dropout(drop_p)
 
     def forward(self, x, enc_mask):
+        
+        _x = x # residual
+        x = self.self_atten(x, x, x, enc_mask)
+        x = self.dropout(x)
+        x = self.self_atten_LN(x + _x)
 
-        residual = self.self_atten(x, x, x, enc_mask)
-        residual = self.dropout(residual)
-        x = self.self_atten_LN(x + residual)
-
-        residual = self.FF(x)
-        residual = self.dropout(residual)  
-        x = self.FF_LN(x + residual)
+        _x = x # residual
+        x = self.FF(x)
+        x = self.dropout(x)  
+        x = self.FF_LN(x + _x)
 
         return x
 
@@ -204,7 +202,7 @@ class Encoder(nn.Module):
 
         self.layers = nn.ModuleList([EncoderLayer(d_model, d_ff, n_heads, drop_p) for _ in range(n_layers)])
 
-    def forward(self, src, mask, atten_map_save = False): # src.shape = 개단, mask.shape = 개헤단단
+    def forward(self, src, mask): # src.shape = 개단, mask.shape = 개헤단단
 
         pos = torch.arange(src.shape[1]).expand_as(src).to(DEVICE) # 개단 
 
@@ -213,7 +211,7 @@ class Encoder(nn.Module):
         x = self.dropout(x)
 
         for layer in self.layers:
-            x, atten_enc = layer(x, mask)
+            x = layer(x, mask)
             
         return x
     
@@ -221,10 +219,10 @@ class DecoderLayer(nn.Module):
     def __init__(self, d_model, d_ff, n_heads, drop_p):
         super().__init__()
 
-        self.self_atten = MHA(d_model, n_heads)
+        self.self_atten = MultiHeadAttention(d_model, n_heads)
         self.self_atten_LN = nn.LayerNorm(d_model)
 
-        self.enc_dec_atten = MHA(d_model, n_heads)
+        self.enc_dec_atten = MultiHeadAttention(d_model, n_heads)
         self.enc_dec_atten_LN = nn.LayerNorm(d_model)
 
         self.FF = FeedForward(d_model, d_ff, drop_p)
@@ -234,19 +232,22 @@ class DecoderLayer(nn.Module):
 
     def forward(self, x, enc_out, dec_mask, enc_dec_mask):
 
-        residual, atten_dec = self.self_atten(x, x, x, dec_mask)
-        residual = self.dropout(residual)
-        x = self.self_atten_LN(x + residual)
+        _x = x
+        x = self.self_atten(x, x, x, dec_mask)
+        x = self.dropout(x)
+        x = self.self_atten_LN(x + _x)
 
-        residual, atten_enc_dec = self.enc_dec_atten(x, enc_out, enc_out, enc_dec_mask) # Q는 디코더로부터 K,V는 인코더로부터!!
-        residual = self.dropout(residual)
-        x = self.enc_dec_atten_LN(x + residual)
+        _x = x
+        x = self.enc_dec_atten(x, enc_out, enc_out, enc_dec_mask) # Q는 디코더로부터 K,V는 인코더로부터!!
+        x = self.dropout(x)
+        x = self.enc_dec_atten_LN(x + _x)
 
-        residual = self.FF(x)
-        residual = self.dropout(residual)
-        x = self.FF_LN(x + residual)
+        _x = x
+        x = self.FF(x)
+        x = self.dropout(x)
+        x = self.FF_LN(x + _x)
 
-        return x, atten_dec, atten_enc_dec
+        return x
 
 class Decoder(nn.Module):
     def __init__(self, input_embedding, max_len, n_layers, d_model, d_ff, n_heads, drop_p):
@@ -262,7 +263,7 @@ class Decoder(nn.Module):
 
         self.fc_out = nn.Linear(d_model, vocab_size)
 
-    def forward(self, trg, enc_out, dec_mask, enc_dec_mask, atten_map_save = False): # trg.shape = 개단, enc_out.shape = 개단차, dec_mask.shape = 개헤단단
+    def forward(self, trg, enc_out, dec_mask, enc_dec_mask): # trg.shape = 개단, enc_out.shape = 개단차, dec_mask.shape = 개헤단단
 
         pos = torch.arange(trg.shape[1]).expand_as(trg).to(DEVICE) # 개단
 

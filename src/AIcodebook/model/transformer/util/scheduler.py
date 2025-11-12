@@ -10,6 +10,3 @@ class NoamScheduler:
         self.current_step += 1
         lrate = self.LR_scale * (self.d_model ** -0.5) * min(self.current_step ** -0.5, self.current_step * self.warmup_steps ** -1.5)
         self.optimizer.param_groups[0]['lr'] = lrate
-        
-def count_parameters(model):
-    return sum(p.numel() for p in model.parameters() if p.requires_grad)
